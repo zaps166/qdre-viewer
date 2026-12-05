@@ -7,6 +7,10 @@
 # include "Colord.hpp"
 #endif
 
+namespace {
+bool g_opengl10bitError {};
+}
+
 Application::Application(int &argc, char **argv)
     : APPLICATION_BASE_CLASS(argc, argv)
     , m_isWayland(platformName().startsWith(u"wayland"_sv))
@@ -82,6 +86,36 @@ void Application::initialize()
     if (software)
     {
         qWarning() << "Running in software renderer mode, 10-bit output will not work";
+    }
+    else if (m_isWayland && QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL)
+    {
+        // Qt's EGL backend can neither reduce to 8-bit nor report an error when no 10-bit config is available
+
+        auto prevMessageHandler = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &ctx, const QString &str) {
+            if (type == QtWarningMsg && QLatin1StringView(ctx.category) == "default"_L1 && str == u"Cannot find EGLConfig, returning null config"_sv)
+            {
+                g_opengl10bitError = true;
+            }
+        });
+
+        QSurfaceFormat fmt;
+        fmt.setRedBufferSize(10);
+        fmt.setGreenBufferSize(10);
+        fmt.setBlueBufferSize(10);
+
+        QOpenGLContext ctx;
+        ctx.setFormat(fmt);
+        if (!ctx.create())
+        {
+            g_opengl10bitError = true;
+        }
+
+        qInstallMessageHandler(prevMessageHandler);
+
+        if (g_opengl10bitError)
+        {
+            qWarning() << "10-bit output doesn't work in OpenGL on this platform";
+        }
     }
 
 #ifndef USE_COLORD
@@ -477,11 +511,13 @@ bool Application::setupViewerWindowColorSpace(const QColorSpace &cs)
 
     auto format = win->format();
 
-    // Request deep color for OpenGL RHI
-    format.setRedBufferSize(10);
-    format.setGreenBufferSize(10);
-    format.setBlueBufferSize(10);
-    format.setAlphaBufferSize(2);
+    if (!g_opengl10bitError)
+    {
+        // Request deep color for OpenGL RHI
+        format.setRedBufferSize(10);
+        format.setGreenBufferSize(10);
+        format.setBlueBufferSize(10);
+    }
 
     // Request wanted color space
     format.setColorSpace(cs);

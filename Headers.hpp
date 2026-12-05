@@ -28,6 +28,7 @@
 # include <QDir>
 
 # include <QGuiApplication>
+# include <QOpenGLContext>
 # include <QSurfaceFormat>
 # include <QImageReader>
 # include <QColorSpace>
